@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SnapTrash — San Diego Plastic Waste</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #F8F8F5;
+    --surface: #FFFFFF;
+    --border: #E4E4E0;
+    --text: #18181A;
+    --muted: #72726E;
+    --font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --c1:#1a9641; --c2:#a6d96a; --c3:#f0e070; --c4:#fdae61; --c5:#d7191c;
+  }
+  html, body { height: 100%; font-family: var(--font); color: var(--text); background: var(--bg); }
+
+  /* NAV */
+  nav {
+    height: 46px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 20px; gap: 20px; position: relative; z-index: 1000;
+  }
+  .brand { font-size: 14px; font-weight: 700; letter-spacing: -.3px; }
+  .brand em { color: var(--c1); font-style: normal; }
+  .nav-tabs { display: flex; gap: 2px; }
+  .tab { font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer; border: none; background: none; color: var(--muted); font-family: var(--font); }
+  .tab.active { background: #EFEFEB; color: var(--text); font-weight: 600; }
+  .nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c1); animation: blink 2.4s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.25} }
+  .sync-txt { font-size: 11px; color: var(--muted); }
+
+  /* HEADER ROW */
+  .header {
+    padding: 13px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 14px;
+  }
+  .header h1 { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+  .header sub { font-size: 11px; color: var(--muted); display: block; margin-top: 1px; font-weight: 400; }
+  .pills { margin-left: auto; display: flex; gap: 8px; }
+  .pill { font-size: 11px; font-weight: 600; padding: 4px 11px; border-radius: 20px; }
+  .pill-ok  { background:#F0FDF4; border:1px solid #BBF7D0; color:#166534; }
+  .pill-warn{ background:#FEF3F2; border:1px solid #FECDCA; color:#B42318; }
+
+  /* METRIC SWITCHER */
+  .toolbar {
+    padding: 8px 20px; background: var(--bg); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .toolbar span { font-size: 11px; color: var(--muted); }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--surface); }
+  .seg button {
+    font-size: 11px; padding: 4px 13px; border: none; background: none; cursor: pointer;
+    color: var(--muted); font-family: var(--font); border-right: 1px solid var(--border);
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button.on { background: var(--text); color: #fff; }
+
+  /* LAYOUT */
+  .body { display: flex; flex-direction: column; height: calc(100vh - 46px); }
+  .map-wrap { flex: 1; position: relative; }
+  #map { width: 100%; height: 100%; }
+
+  /* LEGEND */
+  .legend {
+    position: absolute; bottom: 20px; right: 14px; z-index: 900;
+    background: rgba(255,255,255,.95); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; min-width: 148px; box-shadow: 0 2px 10px rgba(0,0,0,.07);
+  }
+  .legend h4 { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin-bottom: 8px; }
+  .leg-row { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 5px; }
+  .leg-sw { width: 13px; height: 13px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(0,0,0,.08); }
+  .legend hr { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+  .legend .note { font-size: 10px; color: var(--muted); line-height: 1.4; }
+
+  /* TOOLTIP */
+  #tip {
+    position: fixed; z-index: 2000; pointer-events: none; display: none;
+    background: rgba(24,24,26,.88); color: #fff; border-radius: 7px;
+    padding: 7px 11px; font-size: 12px; line-height: 1.5; max-width: 170px;
+    backdrop-filter: blur(4px);
+  }
+  #tip strong { display: block; font-size: 13px; margin-bottom: 1px; }
+
+  /* POPUP */
+  .pop { min-width: 210px; font-family: var(--font); }
+  .pop-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+  .pop h3 { font-size: 14px; font-weight: 700; }
+  .pop .zip { font-size: 11px; color: var(--muted); }
+  .badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 9px; white-space: nowrap; }
+  .badge-warn { background:#FEF3F2; border:1px solid #FECDCA; color:#B42318; }
+  .badge-ok   { background:#F0FDF4; border:1px solid #BBF7D0; color:#166534; }
+  .metrics { display: flex; gap: 8px; margin-bottom: 10px; }
+  .metric { flex: 1; background: #F5F5F2; border-radius: 6px; padding: 7px 9px; }
+  .mval { font-size: 17px; font-weight: 700; line-height: 1; }
+  .mlbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .rest-title { font-size: 10px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 700; margin-bottom: 5px; }
+  .rest-list { list-style: none; }
+  .rest-list li { font-size: 12px; padding: 4px 0; border-bottom: 1px solid #F0F0EC; display: flex; justify-content: space-between; }
+  .rest-list li:last-child { border-bottom: none; }
+  .rest-val { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+  footer {
+    padding: 6px 20px; background: var(--surface); border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); display: flex; gap: 12px;
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="brand">Snap<em>Trash</em></span>
+  <div class="nav-tabs">
+    <button class="tab active">Map</button>
+    <button class="tab">Restaurants</button>
+    <button class="tab">Reports</button>
+  </div>
+  <div class="nav-right">
+    <div class="dot"></div>
+    <span class="sync-txt">Live</span>
+  </div>
+</nav>
+
+<div class="body">
+  <div class="header">
+    <div>
+      <h1>San Diego Plastic Waste</h1>
+      <sub>ZIP-level · <span id="date"></span></sub>
+    </div>
+    <div class="pills">
+      <span class="pill pill-ok">12 ZIPs tracked</span>
+      <span class="pill pill-warn">7 over threshold</span>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <span>Metric:</span>
+    <div class="seg">
+      <button class="on" onclick="setMetric('ppc',this)">Per capita</button>
+      <button onclick="setMetric('total',this)">Total scans</button>
+      <button onclick="setMetric('wow',this)">WoW Δ</button>
+    </div>
+  </div>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+
+    <div class="legend">
+      <h4 id="leg-title">Plastic / capita</h4>
+      <div class="leg-row"><div class="leg-sw" style="background:var(--c1)"></div><span id="l0">0 – 1.0</span></div>
+      <div class="leg-row"><div class="leg-sw" style="background:var(--c2)"></div><span id="l1">1.0 – 2.5</span></div>
+      <div class="leg-row"><div class="leg-sw" style="background:var(--c3)"></div><span id="l2">2.5 – 4.0</span></div>
+      <div class="leg-row"><div class="leg-sw" style="background:var(--c4)"></div><span id="l3">4.0 – 6.0</span></div>
+      <div class="leg-row"><div class="leg-sw" style="background:var(--c5)"></div><span id="l4">> 6.0</span></div>
+      <hr>
+      <div class="note">⚠ Threshold: <span id="thresh-disp">3.0</span> items/cap/wk</div>
+    </div>
+  </div>
+
+  <footer>
+    <span>SnapTrash analytics · San Diego</span>
+    <span>·</span>
+    <span>Boundary data: US Census TIGER</span>
+  </footer>
+</div>
+
+<div id="tip"></div>
+
+<script>
+// ── DATA ──────────────────────────────────────────────────────────────────────
+const DATA = {
+  '92101':{ name:'Downtown',        ppc:7.2, total:1840, wow:+18, over:true  },
+  '92103':{ name:'Hillcrest',       ppc:5.1, total:920,  wow:+5,  over:true  },
+  '92104':{ name:'North Park',      ppc:4.8, total:1150, wow:-3,  over:true  },
+  '92105':{ name:'City Heights',    ppc:3.9, total:780,  wow:+12, over:true  },
+  '92108':{ name:'Mission Valley',  ppc:6.5, total:1620, wow:+22, over:true  },
+  '92110':{ name:'Old Town',        ppc:5.8, total:1100, wow:+8,  over:true  },
+  '92115':{ name:'College Area',    ppc:3.6, total:870,  wow:+1,  over:true  },
+  '92116':{ name:'Normal Heights',  ppc:2.1, total:490,  wow:-8,  over:false },
+  '92117':{ name:'Clairemont',      ppc:1.8, total:560,  wow:-2,  over:false },
+  '92120':{ name:'Del Cerro',       ppc:0.9, total:210,  wow:-15, over:false },
+  '92122':{ name:'University City', ppc:1.4, total:380,  wow:-4,  over:false },
+  '92123':{ name:'Serra Mesa',      ppc:2.8, total:640,  wow:+3,  over:false },
+};
+
+const RESTS = {
+  '92101':[{n:'Gaslamp Grille',v:142},{n:'Kettner Exchange',v:98},{n:'Bali Hai',v:87}],
+  '92103':[{n:'Queenstown Public House',v:74},{n:'Mimosas',v:61},{n:'Bar Pink',v:49}],
+  '92104':[{n:'Civico 1845',v:88},{n:'Polite Provisions',v:72},{n:'Underbelly',v:65}],
+  '92105':[{n:'El Zarape',v:56},{n:'Pho Lucky',v:44},{n:'Jasmine',v:39}],
+  '92108':[{n:"BJ's Brewhouse",v:120},{n:"Applebee's",v:98},{n:"In-N-Out",v:83}],
+  '92110':[{n:'Old Town Mexican Café',v:95},{n:'El Agave',v:77},{n:'Casa de Reyes',v:70}],
+  '92115':[{n:"Mama's Bakery",v:52},{n:"Oscar's Seafood",v:48},{n:'Sab-E-Lee',v:41}],
+  '92116':[{n:'The Taco Stand',v:38},{n:'Toronado',v:29},{n:"Lestat's",v:22}],
+  '92117':[{n:"Joe's Crab Shack",v:44},{n:"Rubio's",v:32},{n:"Denny's",v:27}],
+  '92120':[{n:"Miguel's Cocina",v:18},{n:"Oggi's",v:14},{n:'Submarina',v:11}],
+  '92122':[{n:'Karl Strauss',v:31},{n:'The Spot',v:24},{n:'Buca di Beppo',v:19}],
+  '92123':[{n:"Phil's BBQ",v:58},{n:"Oggi's Serra Mesa",v:45},{n:'El Torito',v:37}],
+};
+
+// ── ZIP CENTROIDS + radii (meters) tuned to be non-overlapping ────────────────
+const CENTROIDS = {
+  '92101':{ ll:[ 32.7157,-117.1611], r:1300 }, // Downtown
+  '92103':{ ll:[ 32.7452,-117.1700], r:1100 }, // Hillcrest
+  '92104':{ ll:[ 32.7380,-117.1296], r:1000 }, // North Park
+  '92105':{ ll:[ 32.7301,-117.0977], r:1200 }, // City Heights
+  '92108':{ ll:[ 32.7703,-117.1519], r:1400 }, // Mission Valley
+  '92110':{ ll:[ 32.7526,-117.2012], r:1200 }, // Old Town
+  '92115':{ ll:[ 32.7640,-117.0699], r:1100 }, // College Area
+  '92116':{ ll:[ 32.7580,-117.1313], r: 900 }, // Normal Heights
+  '92117':{ ll:[ 32.8103,-117.1904], r:1400 }, // Clairemont
+  '92120':{ ll:[ 32.7903,-117.0699], r:1100 }, // Del Cerro
+  '92122':{ ll:[ 32.8531,-117.2137], r:1400 }, // University City
+  '92123':{ ll:[ 32.8003,-117.1219], r:1100 }, // Serra Mesa
+};
+
+// ── MAP SETUP ─────────────────────────────────────────────────────────────────
+const map = L.map('map', { zoomControl:true, scrollWheelZoom:true })
+  .setView([32.785, -117.145], 12);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution:'© OpenStreetMap · © CARTO', maxZoom:19
+}).addTo(map);
+
+// ── COLOR ────────────────────────────────────────────────────────────────────
+let metric = 'ppc';
+let THRESH = 3.0;
+
+const SCALES = {
+  ppc:   { breaks:[1.0,2.5,4.0,6.0], labels:['0–1.0','1.0–2.5','2.5–4.0','4.0–6.0','> 6.0'], title:'Plastic / capita' },
+  total: { breaks:[300,700,1100,1500], labels:['0–300','300–700','700–1100','1100–1500','> 1500'], title:'Total scans' },
+  wow:   { breaks:[-10,-3,3,10], labels:['< −10%','−10–−3%','−3–3%','3–10%','> 10%'], title:'WoW change' },
+};
+const COLORS = ['#1a9641','#a6d96a','#f0e070','#fdae61','#d7191c'];
+
+function colorFor(zip) {
+  const d = DATA[zip]; if (!d) return null;
+  const v = metric === 'ppc' ? d.ppc : metric === 'total' ? d.total : d.wow;
+  const br = SCALES[metric].breaks;
+  const idx = v <= br[0] ? 0 : v <= br[1] ? 1 : v <= br[2] ? 2 : v <= br[3] ? 3 : 4;
+  return COLORS[idx];
+}
+
+// ── LAYER ────────────────────────────────────────────────────────────────────
+let circleGroup = [];
+
+function renderLayer() {
+  circleGroup.forEach(c => map.removeLayer(c));
+  circleGroup = [];
+
+  const bounds = [];
+  Object.entries(CENTROIDS).forEach(([zip, { ll, r }]) => {
+    const fill = colorFor(zip) || '#ccc';
+
+    // Geographic circle — scales with zoom
+    const circle = L.circle(ll, {
+      radius: r,
+      fillColor: fill,
+      fillOpacity: 0.78,
+      color: '#fff',
+      weight: 2,
+    }).addTo(map);
+
+    // Name + ZIP label at centroid
+    const d = DATA[zip];
+    const label = L.marker(ll, {
+      icon: L.divIcon({
+        className: '',
+        html: `<div style="
+          font-family:Helvetica Neue,Helvetica,Arial,sans-serif;
+          text-align:center;line-height:1.3;pointer-events:none;
+          text-shadow:0 1px 3px rgba(255,255,255,.9),0 1px 3px rgba(255,255,255,.9);
+        ">
+          <div style="font-size:11px;font-weight:700;color:#18181A;">${d?.name||zip}</div>
+          <div style="font-size:9px;color:#555;font-weight:500;">${zip}</div>
+        </div>`,
+        iconSize: [90, 28],
+        iconAnchor: [45, 14],
+      }),
+      interactive: false,
+    }).addTo(map);
+
+    circle.on({
+      mouseover(e) {
+        e.target.setStyle({ fillOpacity: 0.95, weight: 3 });
+        showTip(zip);
+      },
+      mouseout(e) {
+        e.target.setStyle({ fillOpacity: 0.78, weight: 2 });
+        hideTip();
+      },
+      click() {
+        circle.bindPopup(buildPopup(zip), { maxWidth: 260 }).openPopup();
+      }
+    });
+
+    circleGroup.push(circle, label);
+    bounds.push(ll);
+  });
+
+  if (bounds.length) map.fitBounds(bounds, { padding: [50, 50] });
+}
+
+function refreshColors() {
+  let ci = 0;
+  Object.keys(CENTROIDS).forEach(zip => {
+    const fill = colorFor(zip) || '#ccc';
+    circleGroup[ci]?.setStyle({ fillColor: fill });
+    ci += 2;
+  });
+}
+
+// ── TOOLTIP ──────────────────────────────────────────────────────────────────
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+  tip.style.left = (e.clientX + 14) + 'px';
+  tip.style.top  = (e.clientY - 6) + 'px';
+});
+function showTip(z) {
+  const d = DATA[z]; if (!d) return;
+  const v = metric==='ppc' ? `${d.ppc} items/cap`
+          : metric==='total' ? `${d.total.toLocaleString()} scans`
+          : `${d.wow>0?'+':''}${d.wow}% WoW`;
+  tip.innerHTML = `<strong>${d.name}</strong>ZIP ${z} · ${v}`;
+  tip.style.display = 'block';
+}
+function hideTip() { tip.style.display='none'; }
+
+// ── POPUP ────────────────────────────────────────────────────────────────────
+function buildPopup(z) {
+  const d = DATA[z]; if (!d) return `<div class="pop"><b>ZIP ${z}</b> — no data</div>`;
+  const rests = (RESTS[z]||[]).slice(0,3);
+  const wc = d.wow>0?'#d7191c':'#1a9641';
+  const ws = d.wow>0?'+':'';
+  return `<div class="pop">
+    <div class="pop-top">
+      <div><h3>${d.name}</h3><div class="zip">ZIP ${z}</div></div>
+      <span class="badge ${d.over?'badge-warn':'badge-ok'}">${d.over?'Over threshold':'Within limit'}</span>
+    </div>
+    <div class="metrics">
+      <div class="metric"><div class="mval">${d.ppc}</div><div class="mlbl">items/cap/wk</div></div>
+      <div class="metric"><div class="mval">${d.total.toLocaleString()}</div><div class="mlbl">total scans</div></div>
+      <div class="metric"><div class="mval" style="color:${wc}">${ws}${d.wow}%</div><div class="mlbl">vs last week</div></div>
+    </div>
+    <div class="rest-title">Top restaurants</div>
+    <ul class="rest-list">
+      ${rests.map(r=>`<li>${r.n}<span class="rest-val">${r.v} items</span></li>`).join('')}
+    </ul>
+  </div>`;
+}
+
+// ── METRIC SWITCHER ──────────────────────────────────────────────────────────
+function setMetric(m, btn) {
+  metric = m;
+  document.querySelectorAll('.seg button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  const sc = SCALES[m];
+  document.getElementById('leg-title').textContent = sc.title;
+  sc.labels.forEach((l,i) => document.getElementById('l'+i).textContent = l);
+  refreshColors();
+}
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+document.getElementById('date').textContent = new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+renderLayer();
+
+// ── TWEAKS ───────────────────────────────────────────────────────────────────
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{"thresholdValue":3,"basemap":"light"}/*EDITMODE-END*/;
+
+const tweakPanel = document.createElement('div');
+tweakPanel.style.cssText = `position:fixed;bottom:56px;right:16px;z-index:3000;background:#fff;
+  border:1px solid #E4E4E0;border-radius:10px;padding:14px;width:200px;
+  box-shadow:0 4px 20px rgba(0,0,0,.1);display:none;font-family:Helvetica Neue,Helvetica,Arial,sans-serif;`;
+tweakPanel.innerHTML = `
+  <div style="font-weight:700;font-size:13px;margin-bottom:12px">Tweaks</div>
+  <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#72726E;margin-bottom:6px">Basemap</div>
+  <select id="tw-base" style="width:100%;padding:5px 8px;border:1px solid #E4E4E0;border-radius:6px;font-size:12px;margin-bottom:12px">
+    <option value="light">Light (CartoDB)</option>
+    <option value="toner">Toner</option>
+    <option value="terrain">Terrain</option>
+  </select>
+  <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#72726E;margin-bottom:6px">Fill opacity</div>
+  <input id="tw-opacity" type="range" min=".3" max="1" step=".05" value=".75" style="width:100%;margin-bottom:12px">
+  <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#72726E;margin-bottom:6px">Threshold</div>
+  <input id="tw-thresh" type="range" min="1" max="8" step=".5" value="${TWEAK_DEFAULTS.thresholdValue}" style="width:100%;margin-bottom:4px">
+  <div id="tw-tv" style="font-size:12px;margin-bottom:4px">${TWEAK_DEFAULTS.thresholdValue} items/cap/wk</div>
+`;
+document.body.appendChild(tweakPanel);
+
+const TILES = {
+  light:'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  toner:'https://stamen-tiles-{s}.a.ssl.fastly.net/toner-lite/{z}/{x}/{y}.png',
+  terrain:'https://stamen-tiles-{s}.a.ssl.fastly.net/terrain/{z}/{x}/{y}.png',
+};
+let currentTile = map.eachLayer(l=>l); // keep ref
+let tileLayer;
+map.eachLayer(l => { if (l._url) tileLayer = l; });
+
+document.getElementById('tw-base').addEventListener('change', function() {
+  if (tileLayer) map.removeLayer(tileLayer);
+  tileLayer = L.tileLayer(TILES[this.value]||TILES.light, { maxZoom:19, attribution:'' }).addTo(map);
+  tileLayer.bringToBack();
+  window.parent.postMessage({type:'__edit_mode_set_keys', edits:{basemap:this.value}}, '*');
+});
+
+document.getElementById('tw-opacity').addEventListener('input', function() {
+  const op = parseFloat(this.value);
+  let ci = 0;
+  Object.entries(CENTROIDS).forEach(([zip]) => {
+    circleGroup[ci]?.setStyle({ fillOpacity: colorFor(zip) ? op : 0.2 });
+    ci += 2;
+  });
+});
+
+document.getElementById('tw-thresh').addEventListener('input', function() {
+  THRESH = parseFloat(this.value);
+  document.getElementById('tw-tv').textContent = THRESH + ' items/cap/wk';
+  document.getElementById('thresh-disp').textContent = THRESH;
+  window.parent.postMessage({type:'__edit_mode_set_keys', edits:{thresholdValue:THRESH}}, '*');
+});
+
+window.addEventListener('message', e => {
+  if (e.data?.type === '__activate_edit_mode')   tweakPanel.style.display = 'block';
+  if (e.data?.type === '__deactivate_edit_mode') tweakPanel.style.display = 'none';
+});
+window.parent.postMessage({type:'__edit_mode_available'}, '*');
+</script>
+</body>
+</html>
